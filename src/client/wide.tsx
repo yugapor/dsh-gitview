@@ -16,8 +16,8 @@ import { branchColor, colorGraph, laneGutter } from "./graph";
 import { ciDisplayState, ciInterval, useGitActions, useLiveLoad, useLoad } from "./data";
 import { operationBanner, patchBody, patchParts, patchState, placeholder } from "./chrome";
 import { BlameView, changeSection, identityDetails, refTags, rowActions, timeLabel, trackText } from "./views";
-import { CIView, ciStatus, ciSummary, connectionMessage } from "./ci";
-import { WorktreeSection, branchWorktreeTag, linkedBadge, useWorktreeRunner } from "./worktrees";
+import { CIView, CIBadge, ciStatus, connectionMessage } from "./ci";
+import { WORKTREE_GUTTER, WorktreeGraphToggle, WorktreeTips, WorktreeSection, branchWorktreeTag, linkedBadge, useWorktreeRunner } from "./worktrees";
 import type { BlameLine, GitActions, Branch, CI, CICheck, Commit, History, Patch, ReflogEntry, Resource, Status, StatusReady, TreeNode, Translate, ViewProps, Worktrees } from "./types";
 
 type ReactNodeLike = ReturnType<typeof h> | null;
@@ -89,9 +89,9 @@ function saveTree(value: boolean) {
  * The lanes that run on past an expanded commit, drawn beside its file list so
  * the graph does not break where the list opens.
  */
-function laneContinuation(colors: (string | undefined)[], width: number) {
+function laneContinuation(colors: (string | undefined)[], width: number, offset = 0) {
 	return (
-		<div aria-hidden="true" className="gt_wLanes" style={{ left: LANE_INSET, width }}>
+		<div aria-hidden="true" className="gt_wLanes" style={{ left: LANE_INSET + offset, width }}>
 			<svg width="100%" height="100%" viewBox={`0 0 ${width} 100`} preserveAspectRatio="none">
 				{colors.map((color, lane) => color === undefined ? null : (
 					<line key={lane} x1={lane * LANE_W + LANE_W / 2} y1={0} x2={lane * LANE_W + LANE_W / 2} y2={100} stroke={color} strokeOpacity={0.7} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
@@ -327,6 +327,7 @@ export function GitWideView(props: ViewProps) {
 	// Repository
 	const [list, setList] = react.useState<"commits" | "reflog">("commits");
 	const [repoFilter, setRepoFilter] = react.useState("");
+	const [showWorktrees, setShowWorktrees] = react.useState(false);
 	const [inspect, setInspect] = react.useState<Inspect>(null);
 	const [ciRemote, setCIRemote] = react.useState("");
 	const [authNonce, setAuthNonce] = react.useState(0);
@@ -511,6 +512,7 @@ export function GitWideView(props: ViewProps) {
 					<primitives.Button
 						variant="ghost"
 						size="sm"
+						className="gt_ciButton"
 						title={t("repo.ciOpen")}
 						aria-pressed={mode === "repository" && inspect?.kind === "ci"}
 						onClick={() => {
@@ -522,7 +524,7 @@ export function GitWideView(props: ViewProps) {
 							setInspect({ kind: "ci" });
 						}}
 					>
-						<span className="gt_wCi">CI {ci.pollError || ciValue.kind !== "ready" ? "!" : ciSummary(ciValue, t)}</span>
+						<CIBadge value={ciValue} t={t} stale={Boolean(ci.pollError)} />
 					</primitives.Button>
 				) : null}
 				<primitives.Button variant="ghost" size="sm" onClick={refresh}>{t("refresh")}</primitives.Button>
@@ -905,7 +907,10 @@ export function GitWideView(props: ViewProps) {
 		} else {
 			const gutter = commits.reduce((widest, commit) => Math.max(widest, commit.width ?? 1), 1) * LANE_W;
 			const now = Date.now();
+			const checkouts = showWorktrees && !repoQuery && worktrees.value?.kind === "ready" ? (worktrees.value as Worktrees).worktrees : [];
+			const offset = checkouts.length > 0 ? WORKTREE_GUTTER : 0;
 			ledger = commits.map((commit, index) => {
+				const tips = checkouts.filter((entry) => entry.head === commit.sha);
 				const previous = commits[index - 1];
 				const incoming = previous !== undefined && ((previous.columns ?? []).includes(commit.column ?? -1) || (previous.through ?? []).includes(commit.column ?? -1));
 				const open = () => expand(commit, true);
@@ -921,7 +926,7 @@ export function GitWideView(props: ViewProps) {
 						aria-current={isOpen ? "true" : undefined}
 						aria-expanded={isOpen}
 						title={`${commit.short} ${commit.subject}`}
-						style={{ position: "relative", paddingLeft: repoQuery ? 10 : LANE_INSET + gutter + 12 }}
+						style={{ position: "relative", paddingLeft: repoQuery ? 10 : offset + LANE_INSET + gutter + 12, minHeight: tips.length > 0 ? tips.length * 24 + 10 : undefined, minWidth: offset ? offset + 340 : undefined }}
 						onClick={open}
 						onKeyDown={(event) => {
 							if (event.key === "Enter" || event.key === " ") {
@@ -931,7 +936,8 @@ export function GitWideView(props: ViewProps) {
 						}}
 					>
 						{/* Hidden commits cannot be joined by a truthful graph edge. */}
-						{repoQuery ? null : laneGutter({ ...commit, incoming }, gutter)}
+						{repoQuery ? null : laneGutter({ ...commit, incoming }, gutter, offset)}
+						<WorktreeTips entries={tips} sha={commit.sha} column={commit.column ?? 0} t={t} />
 						<span className="gt_wSubject">
 							{refTags(commit.refs, t)}
 							<span className="gt_wSubjectText">{commit.subject}</span>
@@ -942,11 +948,11 @@ export function GitWideView(props: ViewProps) {
 					</div>
 				);
 				if (!isOpen) return row;
-				const indent = repoQuery ? 10 : LANE_INSET + gutter + 12;
+				const indent = repoQuery ? 10 : offset + LANE_INSET + gutter + 12;
 				return (
 					<Fragment key={commit.sha}>
 						{row}
-						{commitFiles(indent, repoQuery ? null : laneContinuation((commit as { afterColors?: (string | undefined)[] }).afterColors ?? [], gutter))}
+						{commitFiles(indent, repoQuery ? null : laneContinuation((commit as { afterColors?: (string | undefined)[] }).afterColors ?? [], gutter, offset))}
 					</Fragment>
 				);
 			});
@@ -1061,6 +1067,7 @@ export function GitWideView(props: ViewProps) {
 								}}
 							/>
 						) : null}
+						{list === "commits" ? <WorktreeGraphToggle checked={showWorktrees} onChange={setShowWorktrees} t={t} /> : null}
 						{list === "commits" && historyValue !== null ? (
 							<span className="gt_meta">
 								{t("historyCount").replace("{n}", String(historyValue.total))}

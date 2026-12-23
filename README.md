@@ -24,7 +24,7 @@ dsh plugin --profile web add dsh-gitview
 
 Restart DSH, then open **Git** beside Chat and Trajectory or in the right sidebar.
 
-Needs DSH Web 0.2.x, Git and Node.js 24+. The exact DSH versions it is tested against are listed under `engines.dsh` in `package.json`. DSH Desktop is not tested.
+Needs DSH Web 0.2.x or 0.3.x, Git and Node.js 24+. The exact DSH versions it is tested against are listed under `engines.dsh` in `package.json`. DSH Desktop is not tested.
 
 To remove it:
 

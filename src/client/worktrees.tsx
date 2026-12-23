@@ -13,6 +13,7 @@
  */
 import { Fragment, h, primitives, react } from "./deps";
 import { messageOf } from "./data";
+import { LANE_INSET, LANE_W } from "./model";
 import { placeholder } from "./chrome";
 import { timeLabel } from "./views";
 import type { Envelope, Resource, Translate, Worktree, WorktreeActionResult, Worktrees } from "./types";
@@ -98,15 +99,12 @@ export function worktreeTitle(entry: Worktree, t: Translate) {
 }
 
 /**
- * The tags a row carries, in a fixed order so rows scan alike: where the session
- * is, which checkout is the main one, who made it, then what blocks acting on it.
+ * Mark the current checkout, followed by warnings that block actions.
  */
 function worktreeTags(entry: Worktree, t: Translate) {
 	return (
 		<Fragment>
 			{entry.current ? <primitives.Tag tone="success">{t("worktree.thisSession")}</primitives.Tag> : null}
-			{entry.main ? <primitives.Tag tone="neutral">{t("worktree.main")}</primitives.Tag> : null}
-			{entry.pool ? <span title={t("worktree.poolHint")}><primitives.Tag tone="info">{t("worktree.pool")}</primitives.Tag></span> : null}
 			{entry.locked ? <span title={entry.lockReason ?? t("worktree.locked")}><primitives.Tag tone="warning">{t("worktree.locked")}</primitives.Tag></span> : null}
 			{entry.prunable ? <span title={entry.prunableReason ?? t("worktree.missing")}><primitives.Tag tone="danger">{t("worktree.missing")}</primitives.Tag></span> : null}
 		</Fragment>
@@ -297,6 +295,8 @@ export function WorktreeSection(props: {
 		</form>
 	) : null;
 
+	const main = list.find((entry) => entry.main);
+	const linked = list.filter((entry) => entry !== main);
 	const askingPrune = confirm === "prune";
 	return (
 		<div className="gt_group gt_wtGroup">
@@ -321,7 +321,16 @@ export function WorktreeSection(props: {
 				</div>
 			) : null}
 			{form}
-			{value === null ? <p className="gt_note">{placeholder(state, t) ?? t("loading")}</p> : list.map(row)}
+			{value === null ? <p className="gt_note">{placeholder(state, t) ?? t("loading")}</p> : (
+				<ul className="gt_wtTree">
+					{main ? (
+						<li>
+							{row(main)}
+							{linked.length > 0 ? <ul className="gt_wtChildren">{linked.map((entry) => <li key={entry.path}>{row(entry)}</li>)}</ul> : null}
+						</li>
+					) : linked.map((entry) => <li key={entry.path}>{row(entry)}</li>)}
+				</ul>
+			)}
 			{value?.truncated ? <p className="gt_note">{t("worktree.truncated")}</p> : null}
 		</div>
 	);
@@ -341,4 +350,25 @@ export function linkedBadge(checkout: { linked: boolean; mainRoot: string | null
 export function branchWorktreeTag(branch: { worktree?: string | null; current?: boolean }, t: Translate) {
 	if (!branch.worktree || branch.current) return null;
 	return <span title={t("worktree.branchElsewhere").replace("{path}", branch.worktree)}><primitives.Tag tone="neutral">{t("worktree.branchTag")}</primitives.Tag></span>;
+}
+
+/** Space to the left of the history graph for checkout tips. */
+export const WORKTREE_GUTTER = 156;
+
+export function WorktreeGraphToggle({ checked, onChange, t }: { checked: boolean; onChange: (checked: boolean) => void; t: Translate }) {
+	return <label className="gt_wtToggle"><input type="checkbox" checked={checked} aria-label={t("worktree.show")} onChange={(event) => onChange(event.target.checked)} />{t("worktree.show")}</label>;
+}
+
+/** Only exact HEAD matches are attached; history outside the loaded page has no invented edge. */
+export function WorktreeTips({ entries, sha, column, t }: { entries: Worktree[]; sha: string; column: number; t: Translate }) {
+	if (entries.length === 0) return null;
+	const endpoint = WORKTREE_GUTTER + LANE_INSET + column * LANE_W + LANE_W / 2;
+	return <div className="gt_wtTips" data-commit={sha} style={{ width: endpoint }}>
+		<svg width="100%" height="100%" viewBox={`0 0 ${endpoint} 100`} preserveAspectRatio="none" aria-hidden="true">
+			{entries.map((entry, index) => <path key={entry.path} d={`M 134 ${(index + 0.5) / entries.length * 100} H 144 V 50 H ${endpoint}`} fill="none" stroke="currentColor" strokeWidth={1} vectorEffect="non-scaling-stroke" />)}
+		</svg>
+		<span className="gt_wtTipLabels">{entries.map((entry) => <span key={entry.path} className="gt_wtTip" title={entry.path}>
+			<span className="gt_name">{worktreeTitle(entry, t)}</span>{worktreeTags(entry, t)}
+		</span>)}</span>
+	</div>;
 }

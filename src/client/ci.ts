@@ -10,13 +10,32 @@ export function ciSummary(value, t) {
 		: ciStatus(ciDisplayState(value.state, value.checks ?? []), t);
 }
 export function ciStatus(state, t) {
+	const filled = ["success", "failure", "skipped"].includes(state);
 	return h("span", { className: "gt_ciState " + (CI_TONES[state] ?? "gt_neutral") },
 		["running", "pending"].includes(state) ? h("span", { className: "gt_ciSpinner", "aria-hidden": true })
 			: h("svg", { className: "gt_ciStatusIcon", viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 1.5, "aria-hidden": true, focusable: "false" },
-				h("circle", { cx: 8, cy: 8, r: 6.25 }),
-				h("path", { d: state === "success" ? "M4.5 8 7 10.5 11.5 5.5" : state === "failure" ? "m5.5 5.5 5 5m0-5-5 5" : state === "blocked" ? "M6 5v6m4-6v6" : state === "canceled" ? "m4 12 8-8" : "M5 8h6", strokeLinecap: "round", strokeLinejoin: "round" })),
+				h("circle", { cx: 8, cy: 8, r: 6.25, fill: filled ? "currentColor" : "none" }),
+				h("path", { d: state === "success" ? "M4.5 8 7 10.5 11.5 5.5" : state === "failure" ? "m5.5 5.5 5 5m0-5-5 5" : state === "blocked" ? "M6 5v6m4-6v6" : state === "canceled" ? "m4 12 8-8" : "M5 8h6", stroke: filled ? "var(--dsw-alias-bg-layer-1)" : "currentColor", strokeLinecap: "round", strokeLinejoin: "round" })),
 		t(`ci.state.${state}`));
 }
+/** One equal sector per job, with the button label in the ring's center. */
+export function CIBadge({ value, t, stale = false }) {
+	const checks = value.kind === "ready" && value.checks?.length ? value.checks
+		: [{ name: "CI", state: value.kind === "failed" ? "failure" : value.state ?? "unknown" }];
+	const colors = { gt_success: "var(--dsw-alias-state-success-primary)", gt_danger: "var(--dsw-alias-state-error-primary)", gt_info: "var(--dsw-alias-link)", gt_warning: "var(--dsw-alias-state-warn-label)" };
+	const span = 360 / checks.length;
+	const gap = checks.length === 1 ? 0 : Math.min(2, span / 5);
+	const segments = checks.map((check, index) => {
+		const state = ciOverdue(check) ? "overdue" : check.state;
+		const color = colors[CI_TONES[state]] ?? "var(--dsw-alias-label-tertiary)";
+		const start = index * span;
+		return `${color} ${start}deg ${start + span - gap}deg, transparent ${start + span - gap}deg ${start + span}deg`;
+	});
+	const label = checks.map((check) => `${check.name}: ${t(`ci.state.${ciOverdue(check) ? "overdue" : check.state}`)}`).join("; ") + (stale ? `; ${t("ci.stale")}` : "");
+	return h("span", { className: "gt_ciBadge", role: "img", "aria-label": label, title: label, style: { "--gt-ci-ring": `conic-gradient(from -90deg, ${segments.join(", ")})` } },
+		h("span", { className: "gt_ciBadgeCenter" }, "CI"));
+}
+
 export function connectionMessage(value, t) {
 	return value.kind === "failed" ? t(`ci.error.${value.code ?? "connection-failed"}`) : t(`ci.kind.${value.kind}`);
 }

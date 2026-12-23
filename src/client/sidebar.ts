@@ -4,7 +4,7 @@ import { VIEWS } from "./model";
 import { ciInterval, readLayout, saveLayout, useGitActions, useLiveLoad, useLoad } from "./data";
 import { diffPane, operationBanner, placeholder, viewTab } from "./chrome";
 import { BlameView, BranchesView, HistoryView, ReflogView, StatusView } from "./views";
-import { CIView, ciSummary } from "./ci";
+import { CIView, CIBadge } from "./ci";
 import { WorktreeSection, linkedBadge, useWorktreeRunner } from "./worktrees";
 
 /** This implementation's identity in the tab system, and its body's slot key. */
@@ -72,6 +72,7 @@ export function GitTreeBody({
 	const cwd = useSessions((sessions) => sessions.byId[sessionId]?.cwd);
 
 	const [view, setView] = react.useState("status");
+	const [showWorktrees, setShowWorktrees] = react.useState(false);
 	const [statusNonce, setStatusNonce] = react.useState(0);
 	const [dataNonce, setDataNonce] = react.useState(0);
 	const [collapsed, setCollapsed] = react.useState(() => new Set());
@@ -130,7 +131,7 @@ export function GitTreeBody({
 	const [branches] = useLoad(view === "branches" ? `branches:${sessionId}:${where}:${dataNonce}` : null, () =>
 		loadBranches(sessionId, tab.signal)
 	);
-	const [worktrees] = useLoad(view === "branches" ? `worktrees:${sessionId}:${where}:${dataNonce}` : null, () =>
+	const [worktrees] = useLoad(view === "branches" || (view === "history" && showWorktrees) ? `worktrees:${sessionId}:${where}:${dataNonce}` : null, () =>
 		loadWorktrees(sessionId, tab.signal)
 	);
 	const [reflog] = useLoad(view === "reflog" ? `reflog:${sessionId}:${where}:${dataNonce}` : null, () =>
@@ -228,8 +229,8 @@ export function GitTreeBody({
 				linkedBadge(ready?.checkout, t)),
 			ready === null ? null : h("div", { className: "gt_repoPath", title: ready.repoRoot }, ready.repoRoot),
 			ready?.base?.ahead > 0 ? h("div", { className: "gt_meta" }, t("aheadOfBase").replace("{n}", String(ready.base.ahead)).replace("{base}", ready.base.name)) : null),
-		ci.value ? h(primitives.Button, { variant: "ghost", size: "sm", onClick: () => setView("ci"), title: ci.pollError ? t("ci.stale") : ci.updatedAt ? t("lastChecked").replace("{time}", new Date(ci.updatedAt).toLocaleTimeString()) : t("view.ci"),
-			children: h("span", { className: "gt_ciBadge" }, "CI", ci.pollError || ci.value.kind !== "ready" ? " · !" : ciSummary(ci.value, t)) }) : null,
+		ci.value ? h(primitives.Button, { variant: "ghost", size: "sm", className: "gt_ciButton", onClick: () => setView("ci"), title: ci.pollError ? t("ci.stale") : ci.updatedAt ? t("lastChecked").replace("{time}", new Date(ci.updatedAt).toLocaleTimeString()) : t("view.ci"),
+			children: h(CIBadge, { value: ci.value, t, stale: Boolean(ci.pollError) }) }) : null,
 		h(primitives.Button, { key: "refresh", variant: "ghost", size: "sm", onClick: refresh, children: t("refresh") })
 	);
 
@@ -270,6 +271,9 @@ export function GitTreeBody({
 		content = h(HistoryView, {
 			key: "history",
 			state: history,
+			worktrees: worktrees.value?.kind === "ready" ? worktrees.value.worktrees : [],
+			showWorktrees,
+			onShowWorktrees: setShowWorktrees,
 			filter,
 			t,
 			selected: detail?.sha,

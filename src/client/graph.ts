@@ -58,7 +58,7 @@ export function colorGraph(commits) {
  *   the same one, so the hashes line up whatever the merges do; it defaults to
  *   the lanes this commit alone needs.
  */
-export function laneGutter(commit, width = Math.max(1, commit.width ?? 1) * LANE_W) {
+export function laneGutter(commit, width = Math.max(1, commit.width ?? 1) * LANE_W, offset = 0) {
 	const x = (lane) => lane * LANE_W + LANE_W / 2;
 	const middle = LANE_SPAN / 2;
 	// Curves leave the node steeply and flatten into the lane they join, so the
@@ -153,7 +153,7 @@ export function laneGutter(commit, width = Math.max(1, commit.width ?? 1) * LANE
 				// where a shared edge would otherwise clip a hairline of background.
 				top: -LANE_BLEED,
 				bottom: -LANE_BLEED,
-				left: LANE_INSET,
+				left: LANE_INSET + offset,
 				width,
 				pointerEvents: "none",
 				overflow: "hidden"

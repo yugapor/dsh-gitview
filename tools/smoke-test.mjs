@@ -695,11 +695,12 @@ const SHELL_TOKENS = [
 /** The sheet itself, pulled out of the bundle the way the browser receives it. */
 const SHEET = /(?:const|var) CSS = `([\s\S]*?)`;/.exec(source)[1];
 
-await check("the stylesheet names only custom properties the shell really defines", () => {
+await check("the stylesheet uses shell tokens or locally assigned layout properties", () => {
+	const local = new Set([...source.matchAll(/"(--gt-[a-z0-9-]+)":/g)].map((match) => match[1]));
 	const named = new Set([...source.matchAll(/var\((--[a-z0-9-]+)/g)].map((match) => match[1]));
 	assert.ok(named.size > 0, "the sheet uses no tokens at all, which cannot be right");
 	for (const name of named) {
-		assert.ok(SHELL_TOKENS.includes(name), `${name} is not a token any shipped bundle uses`);
+		assert.ok(SHELL_TOKENS.includes(name) || local.has(name), `${name} is neither a shell token nor a locally assigned property`);
 	}
 	// And nothing may define its own colour as a fallback: that is exactly how an
 	// undefined token hides, and it is what made the panel ignore the theme.
