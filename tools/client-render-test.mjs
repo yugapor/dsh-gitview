@@ -1685,7 +1685,7 @@ await check("identity overrides and missing settings have explicit, separate exp
 await check("CI fetches for the header badge, displays the SHA and opens safe external log links", async () => {
 	const app = mount(); await app.settle(); assert.deepEqual(app.keys, ["GET api/git.tree", "GET api/git.ci"]);
 	await app.click(app.deep, "CI"); assert.equal(app.keys.includes("GET api/git.ci"), true); assert.equal(app.keys.includes("GET api/git.auth"), false);
-	assert.match(text(app.deep), /HEAD aaaaaaaaaaaa/); assert.match(text(app.deep), /testChecksFailed/);
+	assert.match(text(app.deep), /HEAD aaaaaaaaaaaa/); assert.match(text(app.deep), /testChecksError/);
 	const link = collect(app.deep).find((node) => node.type === "a"); assert.equal(link.props.target, "_blank"); assert.equal(link.props.rel, "noopener noreferrer");
 	assert.equal(app.keys.some((key) => key.startsWith("POST")), false);
 });
@@ -1697,9 +1697,10 @@ await check("gh authentication is an explicit check, with account/source/scopes 
 });
 await check("CI groups repository, result and refresh metadata without an idle authentication panel", async () => {
 	const app = mount(); await app.settle(); await app.click(app.deep, "CI");
+	assert.equal(text(collect(app.deep).find((node) => node.props.className === "gt_ciBadge")), "CI");
 	const overview = collect(app.deep).find((node) => node.props.className === "gt_ciOverview");
 	assert.equal(overview.props["aria-label"], "CI overview");
-	assert.match(text(overview), /owner\/repogithub · github\.comFailedHEAD aaaaaaaaaaaa1 checksAuto-refresh/);
+	assert.match(text(overview), /owner\/repogithub · github\.comErrorHEAD aaaaaaaaaaaa1 checksAuto-refresh/);
 	const refresh = collect(overview).find((node) => node.props.className === "gt_ciPoll");
 	assert.match(refresh.props.title, /15s.*60s/);
 	assert.equal(collect(app.deep).some((node) => node.props.className === "gt_connection"), false);
@@ -1721,11 +1722,11 @@ await check("CI job cards keep long names, states and phase controls in separate
 	assert.equal(cards.length, 2); assert.equal(cards[0].type, "article");
 	const head = collect(cards[0]).find((node) => node.props.className === "gt_ciJobHead");
 	assert.equal(text(collect(head).find((node) => node.props.className === "gt_subject")), name);
-	assert.equal(text(collect(head).find((node) => node.props.className?.startsWith("gt_ciState "))), "Failed");
+	assert.equal(text(collect(head).find((node) => node.props.className?.startsWith("gt_ciState "))), "Error");
 	const steps = collect(cards[0]).find((node) => node.type === "summary");
 	assert.equal(text(collect(steps).find((node) => node.props.className === "gt_ciStepCount")), "1/1 finished");
 	const meta = collect(cards[0]).find((node) => node.props.className === "gt_meta gt_ciStepMeta");
-	assert.equal(text(meta), "Failed · 0sAsk AI");
+	assert.equal(text(meta), "Error · 0sAsk AI");
 	assert.match(source, /@container \(max-width: 340px\) \{ \.gt_ciStepMeta \{ grid-column: 2 \/ -1/);
 });
 await check("CI state icons remain decorative and every state retains a readable label", async () => {
@@ -1737,7 +1738,13 @@ await check("CI state icons remain decorative and every state retains a readable
 		assert.equal(text(status), t(`ci.state.${state}`));
 		const icon = collect(status).find((node) => ["gt_ciSpinner", "gt_ciStatusIcon"].includes(node.props.className));
 		assert.equal(icon.props["aria-hidden"], true);
-		if (icon.type === "svg") assert.equal(icon.props.focusable, "false");
+		if (icon.type === "svg") {
+			assert.equal(icon.props.focusable, "false");
+			const circle = collect(icon).find((node) => node.type === "circle");
+			assert.equal(circle.props.fill, ["success", "failure", "skipped"].includes(state) ? "currentColor" : "none");
+		}
+		const tone = { success: "gt_success", failure: "gt_danger", skipped: "gt_neutral" }[state];
+		if (tone) assert.ok(status.props.className.endsWith(tone));
 	}
 });
 await check("CI phases expand in order with progress, duration and an accessible current step", async () => {
@@ -1753,14 +1760,14 @@ await check("CI phases expand in order with progress, duration and an accessible
 	assert.equal(details.props.open, true); assert.match(text(details), /Steps3\/5 finished/);
 	const list = collect(details).find((node) => node.type === "ol"); assert.equal(list.props["aria-label"], "Steps");
 	const rows = collect(list).filter((node) => node.type === "li"); assert.equal(rows.length, 5);
-	assert.match(text(rows[0]), /CheckoutPassed · 2s/); assert.match(text(rows[1]), /SyntaxFailed · 1s/);
-	assert.equal(rows[2].props["aria-current"], "step"); assert.match(text(rows[3]), /Not started/); assert.match(text(rows[4]), /Skipped/);
+	assert.match(text(rows[0]), /CheckoutPass · 2s/); assert.match(text(rows[1]), /SyntaxError · 1s/);
+	assert.equal(rows[2].props["aria-current"], "step"); assert.match(text(rows[3]), /Not started/); assert.match(text(rows[4]), /Skip/);
 	assert.equal(rows[3].props["aria-current"], undefined); assert.equal(app.keys.some((key) => key.startsWith("POST")), false);
 });
 await check("CI step errors and limits preserve the known job result and explain missing detail", async () => {
 	for (const [stepsError, expected] of [["forbidden", "Access denied"], ["limit", "limited to 10 jobs"], ["unavailable", "Step details unavailable"]]) {
 		const app = mount({ ci: { kind: "ready", state: "success", checks: [{ name: "test", state: "success", stepsError }] } });
-		await app.settle(); await app.click(app.deep, "CI"); assert.match(text(app.deep), /testPassed/); assert.equal(text(app.deep).includes(expected), true);
+		await app.settle(); await app.click(app.deep, "CI"); assert.match(text(app.deep), /testPass/); assert.equal(text(app.deep).includes(expected), true);
 	}
 });
 await check("queued jobs do not invent phases before the runner provides them", async () => {
@@ -1775,7 +1782,7 @@ await check("CI discovers runs, follows phases automatically, then watches for a
 	const app = mount({ onCI: () => reply(values[calls++])() });
 	await app.settle(); await app.click(app.deep, "CI"); assert.equal(calls, 1);
 	await app.advance(14999); assert.equal(calls, 1);
-	await app.advance(1); assert.equal(calls, 2); assert.equal(collect(app.deep).filter((node) => node.props.className === "gt_ciSpinner").length, 4);
+	await app.advance(1); assert.equal(calls, 2); assert.equal(collect(app.deep).filter((node) => node.props.className === "gt_ciSpinner").length, 3);
 	await app.advance(15000); assert.equal(calls, 3); assert.match(text(app.deep), /Live jobRunning/);
 	await app.advance(15000); assert.equal(calls, 4); assert.equal(collect(app.deep).some((node) => node.props.className === "gt_ciSpinner"), false);
 	await app.advance(59999); assert.equal(calls, 4);
@@ -1789,7 +1796,7 @@ await check("CI polling never overlaps requests or blanks the phases while updat
 	await app.settle(); await app.click(app.deep, "CI");
 	await app.advance(15000); assert.equal(calls, 2); assert.match(text(app.deep), /Checking CI/); assert.match(text(app.deep), /Live phase/);
 	await app.advance(60000); assert.equal(calls, 2);
-	finish(await reply(liveResult("success"))()); await app.settle(); assert.match(text(app.deep), /Live jobPassed/); assert.equal(text(app.deep).includes("Checking CI"), false);
+	finish(await reply(liveResult("success"))()); await app.settle(); assert.match(text(app.deep), /Live jobPass/); assert.equal(text(app.deep).includes("Checking CI"), false);
 });
 await check("hidden browser pages pause CI polling and resume with an immediate check", async () => {
 	let calls = 0;
@@ -1817,15 +1824,15 @@ await check("window blur aborts a pending CI request and focus resumes after its
 	assert.equal(request.init.signal.aborted, true);
 	await app.focus(true); assert.equal(calls, 1);
 	finish(await reply(liveResult("failure"))()); await app.settle();
-	assert.equal(text(app.deep).includes("Live jobFailed"), false);
-	await app.advance(0); assert.equal(calls, 2); assert.match(text(app.deep), /Live jobPassed/);
+	assert.equal(text(app.deep).includes("Live jobError"), false);
+	await app.advance(0); assert.equal(calls, 2); assert.match(text(app.deep), /Live jobPass/);
 });
 await check("hiding a page aborts in-flight CI and ignores the late response", async () => {
 	let calls = 0, finish, request;
 	const app = mount({ onCI: (value) => { calls++; request = value; return calls === 1 ? new Promise((resolve) => { finish = resolve; }) : reply(liveResult("success"))(); } });
 	await app.settle(); await app.click(app.deep, "CI"); await app.visibility("hidden"); assert.equal(request.init.signal.aborted, true);
-	finish(await reply(liveResult("failure"))()); await app.settle(); assert.equal(text(app.deep).includes("Live jobFailed"), false); assert.equal(timers.size, 0);
-	await app.visibility("visible"); assert.equal(calls, 2); assert.match(text(app.deep), /Live jobPassed/);
+	finish(await reply(liveResult("failure"))()); await app.settle(); assert.equal(text(app.deep).includes("Live jobError"), false); assert.equal(timers.size, 0);
+	await app.visibility("visible"); assert.equal(calls, 2); assert.match(text(app.deep), /Live jobPass/);
 });
 await check("closed sidebars stop polling, but other views retain the live CI badge without checking auth", async () => {
 	let calls = 0;
@@ -1874,7 +1881,7 @@ await check("session switches cancel old CI and cannot publish its late result i
 	const current = app.requests.filter(({ key }) => key === "GET api/git.ci").at(-1);
 	assert.equal(new URL(current.url, "https://host/").searchParams.get("sessionId"), "session-2");
 	finish(await reply(liveResult("failure"))()); await app.settle();
-	assert.match(text(app.deep), /HEAD bbbbbbbbbbbb/); assert.equal(text(app.deep).includes("Live jobFailed"), false); assert.equal(calls, 2);
+	assert.match(text(app.deep), /HEAD bbbbbbbbbbbb/); assert.equal(text(app.deep).includes("Live jobError"), false); assert.equal(calls, 2);
 });
 await check("switching remotes refetches CI and clears the previous authentication result", async () => {
 	const app = mount(); await app.settle(); await app.click(app.deep, "CI"); await app.click(app.deep, "Check gh authentication");
@@ -1992,12 +1999,30 @@ await check("diff resize supports bounded keyboard and pointer input, hunks scro
 	collect(pane).find((node) => node.props["aria-label"] === "Next hunk").props.onClick({ currentTarget: { closest: () => ({ querySelectorAll: () => targets }) } });
 	assert.equal(hunk, 1); assert.deepEqual(scrolled, [1]); assert.deepEqual(focused, [1]);
 });
-await check("CI badge stays live outside CI and opens the current result", async () => {
+await check("CI label stays compact while polling and opens the current result", async () => {
 	let calls = 0;
 	const app = mount({ onCI: () => reply(liveResult(++calls === 1 ? "running" : "failure"))() }); await app.settle();
-	assert.ok(button(app.deep, "CIRunning")); await app.advance(15000); assert.ok(button(app.deep, "CIFailed"));
-	await app.click(app.deep, "CIFailed"); assert.match(text(app.deep), /Live jobFailed/); assert.match(text(app.deep), /Last checked:/);
+	const badge = () => collect(app.deep).find((node) => node.props.className === "gt_ciBadge");
+	assert.match(badge().props.style["--gt-ci-ring"], /conic-gradient.*--dsw-alias-link/);
+	assert.ok(button(app.deep, "CI")); await app.advance(15000); assert.equal(calls, 2); assert.ok(button(app.deep, "CI"));
+	assert.match(badge().props.style["--gt-ci-ring"], /--dsw-alias-state-error-primary/);
+	assert.match(badge().props["aria-label"], /Live job: Error/);
+	await app.click(app.deep, "CI"); assert.match(text(app.deep), /Live jobError/); assert.match(text(app.deep), /Last checked:/);
 });
+await check("the circular CI button divides its ring into one colored sector per job", async () => {
+	const app = mount({ ci: { kind: "ready", state: "failure", checks: [
+		{ name: "Build", state: "success" }, { name: "Tests", state: "failure" }, { name: "Deploy", state: "skipped" }
+	] } }); await app.settle();
+	const badge = collect(app.deep).find((node) => node.props.className === "gt_ciBadge");
+	assert.equal(text(badge), "CI");
+	assert.equal(badge.props["aria-label"], "Build: Pass; Tests: Error; Deploy: Skip");
+	assert.match(badge.props.style["--gt-ci-ring"], /--dsw-alias-state-success-primary.*0deg 118deg/);
+	assert.match(badge.props.style["--gt-ci-ring"], /--dsw-alias-state-error-primary.*120deg 238deg/);
+	assert.match(badge.props.style["--gt-ci-ring"], /--dsw-alias-label-tertiary.*240deg 358deg/);
+	assert.equal(button(app.deep, "CI").props.className, "gt_ciButton");
+	await app.click(app.deep, "CI"); assert.match(text(app.deep), /TestsError/);
+});
+
 await check("CI opens important phases by default and preserves manual folding across polls", async () => {
 	const value = { kind: "ready", sha: "a", state: "running", checks: [{ name: "passed", state: "success", steps: [] }, { name: "active", state: "running", steps: [{ number: 1, name: "test", state: "running" }] }] };
 	const app = mount({ ci: value }); await app.settle(); await app.click(app.deep, "CI");
@@ -2074,7 +2099,7 @@ await check("old unfinished checks get a warning, never a success or permanent s
 	const value = { kind: "ready", state: "running", checks: [{ name: "test", state: "success", source: "actions" }, stale], groups: [{ source: "actions", state: "success", count: 1 }, { source: "external", state: "running", count: 1 }] };
 	let calls = 0;
 	const app = mount({ onCI: () => { calls++; return reply(value)(); } }); await app.settle(); await app.click(app.deep, "CI");
-	assert.match(text(app.deep), /ActionsPassed/); assert.match(text(app.deep), /External checksLong-running \/ unconfirmed/);
+	assert.match(text(app.deep), /ActionsPass/); assert.match(text(app.deep), /External checksLong-running \/ unconfirmed/);
 	assert.match(text(app.deep), /Unfinished for 48h/); assert.equal(collect(app.deep).some((node) => node.props.className === "gt_ciSpinner"), false);
 	assert.equal(value.state, "running"); assert.equal(stale.state, "running");
 	await app.advance(15000); assert.equal(calls, 1); await app.advance(45000); assert.equal(calls, 2);
@@ -2141,6 +2166,24 @@ function mountWide(options = {}) {
 	};
 }
 const diffRequests = (app) => app.requests.filter((request) => request.key === "GET api/git.diff").map((request) => Object.fromEntries(new URL(request.url, "http://x/").searchParams));
+
+await check("worktree graph toggle anchors all checkouts to their exact commit and collapses", async () => {
+	const worktrees = { ...WORKTREES, worktrees: WORKTREES.worktrees.map((entry, index) => ({ ...entry, head: index < 2 ? HISTORY.commits[1].sha : "not-visible" })) };
+	const app = mountWide({ worktrees }); await app.settle(); await app.mode("repository");
+	const checkbox = () => collect(app.deep).find((node) => node.type === "input" && node.props.type === "checkbox" && node.props["aria-label"] === "Show worktrees");
+	assert.equal(checkbox().props.checked, false);
+	assert.equal(collect(app.deep).filter((node) => node.props.className === "gt_wtTips").length, 0);
+	checkbox().props.onChange({ target: { checked: true } }); await app.settle();
+	const tips = collect(app.deep).filter((node) => node.props.className === "gt_wtTips");
+	assert.equal(tips.length, 1);
+	assert.equal(tips[0].props["data-commit"], HISTORY.commits[1].sha);
+	assert.match(text(tips[0]), /mainCurrent/); assert.match(text(tips[0]), /dsh-1/);
+	assert.doesNotMatch(text(tips[0]), /detached/);
+	checkbox().props.onChange({ target: { checked: false } }); await app.settle();
+	assert.equal(collect(app.deep).filter((node) => node.props.className === "gt_wtTips").length, 0);
+	assert.equal(new Set(app.driver.counts).size, 1);
+	await app.mode("review");
+});
 
 await check("the conversation view opens on Review with the first file's patch already loaded", async () => {
 	const app = mountWide();
@@ -2259,7 +2302,7 @@ await check("the You-are-here card names the branch, HEAD, uncommitted work and 
 	assert.match(text(card), /→ origin\/main/);
 	assert.match(text(card), /aaaa111feat: newest/, "HEAD is the commit carrying the head ref");
 	assert.match(text(card), /3 uncommitted/);
-	assert.match(text(card), /1 Passed · 1 Skipped/, "settled jobs are counted, not listed");
+	assert.match(text(card), /1 Pass · 1 Skip/, "settled jobs are counted, not listed");
 	assert.equal(collect(card).filter((node) => node.props.className === "gt_row gt_wHereCheck").length, 1, "only the failed job gets its own row");
 	assert.equal(collect(tree).some((node) => node.props.className === "gt_wCiHead"), false);
 	const headRow = collect(card).find((node) => node.props.title === "Show HEAD in the history");
@@ -2326,15 +2369,15 @@ function mountWorktrees(state, extra = {}) {
 const plain = (value) => JSON.parse(JSON.stringify(value));
 const worktreeRows = (tree) => collect(tree).filter((node) => node.props.className === "gt_row gt_wtRow");
 
-await check("the Worktrees section marks where the session is, the agent's checkout and a missing one", async () => {
+await check("the Worktrees section shows only Current for location and keeps missing warnings", async () => {
 	const view = mountWorktrees({ phase: "ready", value: WORKTREES });
 	const tree = await view.settle();
 	const rows = worktreeRows(tree);
 	assert.equal(rows.length, 3);
 	assert.equal(rows[0].props["aria-current"], "true");
-	assert.match(text(rows[0]), /this session/);
+	assert.deepEqual(primitivesNamed(rows[0], "Tag").map(text), ["Current"]);
 	assert.match(text(rows[0]), /main/);
-	assert.match(text(rows[1]), /agent/);
+	assert.equal(primitivesNamed(rows[1], "Tag").length, 0);
 	assert.match(text(rows[1]), /3 changed/);
 	assert.match(text(rows[1]), /↑2/);
 	assert.match(text(rows[2]), /detached at aaaaaaa/);
@@ -2344,6 +2387,21 @@ await check("the Worktrees section marks where the session is, the agent's check
 	assert.equal(button(rows[2], "Switch here"), undefined, "a missing checkout cannot be entered");
 	assert.ok(button(tree, "Prune"), "a missing checkout offers Prune");
 	assert.equal(new Set(view.driver.counts).size, 1, "the hook order is identical on every render");
+});
+
+await check("worktrees nest under the main checkout even when it arrives last", async () => {
+	const value = { ...WORKTREES, worktrees: [...WORKTREES.worktrees.slice(1), WORKTREES.worktrees[0]] };
+	const view = mountWorktrees({ phase: "ready", value });
+	const tree = await view.settle();
+	const root = collect(tree).find((node) => node.props.className === "gt_wtTree");
+	assert.equal(root.type, "ul");
+	const rows = worktreeRows(root);
+	assert.equal(rows[0].props["aria-current"], "true");
+	const children = collect(root).find((node) => node.props.className === "gt_wtChildren");
+	assert.equal(children.type, "ul");
+	assert.deepEqual(worktreeRows(children).map((node) => node.props.title.split("\n")[0]), ["/repo/.agents/worktrees/dsh-1", "/old"]);
+	const withoutMain = mountWorktrees({ phase: "ready", value: { ...WORKTREES, worktrees: WORKTREES.worktrees.slice(1) } });
+	assert.equal(worktreeRows(await withoutMain.settle()).length, 2);
 });
 
 await check("switching sends the listed path, and removal and prune ask once first", async () => {

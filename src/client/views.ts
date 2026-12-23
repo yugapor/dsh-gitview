@@ -3,7 +3,7 @@ import { primitives, h } from "./deps";
 import { GROUPS, LANE_INSET, LANE_W, REBASE_ACTION_PREFIX, countsText, directoryPaths, flatten, sliceTree, stateOf, toggle } from "./model";
 import { branchColor, colorGraph, laneGutter } from "./graph";
 import { placeholder } from "./chrome";
-import { branchWorktreeTag } from "./worktrees";
+import { WORKTREE_GUTTER, WorktreeGraphToggle, WorktreeTips, branchWorktreeTag } from "./worktrees";
 
 /** The commit message box and its button. */
 export function identityDetails(identity, t) {
@@ -433,7 +433,7 @@ export function timeLabel(date, now, t) {
 	return unit === "now" ? t("time.now") : t(`time.${unit}`).replace("{n}", String(n));
 }
 
-export function HistoryView({ state, t, onOpenCommit, selected, filter = "" }) {
+export function HistoryView({ state, t, onOpenCommit, selected, filter = "", worktrees = [], showWorktrees = false, onShowWorktrees }) {
 	const placeholderText = placeholder(state, t);
 	if (placeholderText !== null) {
 		return h("div", { className: "gt_statusLine" }, placeholderText);
@@ -444,6 +444,8 @@ export function HistoryView({ state, t, onOpenCommit, selected, filter = "" }) {
 	// One width for every row: the slice is out of the flow, so a per-row width
 	// would leave the hashes ragged. Merges need the widest one.
 	const gutter = commits.reduce((widest, commit) => Math.max(widest, commit.width ?? 1), 1) * LANE_W;
+	const checkouts = showWorktrees && !filter ? worktrees : [];
+	const offset = checkouts.length > 0 ? WORKTREE_GUTTER : 0;
 	// One clock for the whole list: rows rendered together must agree on "now".
 	const now = Date.now();
 	if (commits.length === 0) {
@@ -457,6 +459,7 @@ export function HistoryView({ state, t, onOpenCommit, selected, filter = "" }) {
 			"div",
 			{ style: { display: "flex", alignItems: "center", gap: 6, padding: "4px 8px", flexWrap: "wrap" } },
 			h("span", { className: "gt_meta" }, t("historyCount").replace("{n}", String(history.total))),
+			onShowWorktrees ? h(WorktreeGraphToggle, { checked: showWorktrees, onChange: onShowWorktrees, t }) : null,
 			base !== null && base.name !== null && base.ahead > 0
 				? h(primitives.Tag, { tone: base.ahead > 0 ? "info" : "neutral" }, t("aheadOfBase").replace("{n}", String(base.ahead)).replace("{base}", base.name))
 				: null,
@@ -468,6 +471,7 @@ export function HistoryView({ state, t, onOpenCommit, selected, filter = "" }) {
 			? h("div", { className: "gt_note" }, t("historyTruncated").replace("{n}", String(history.commits.length)))
 			: null,
 		commits.map((commit, index) => {
+			const tips = checkouts.filter((entry) => entry.head === commit.sha);
 			const isSelected = selected === commit.sha;
 			const ago = timeLabel(commit.date, now, t);
 			const previous = commits[index - 1];
@@ -495,11 +499,14 @@ export function HistoryView({ state, t, onOpenCommit, selected, filter = "" }) {
 						// graph stretches to whatever that turns out to be.
 						position: "relative",
 						// Left padding reserves the graph column the slice is drawn in.
-						padding: filter ? "0 8px" : `0 8px 0 ${LANE_INSET + gutter + 8}px`
+						padding: filter ? "0 8px" : `0 8px 0 ${offset + LANE_INSET + gutter + 8}px`,
+						minHeight: tips.length > 0 ? tips.length * 24 + 10 : undefined,
+						minWidth: offset ? offset + 280 : undefined
 					}
 				},
 				// Hidden commits cannot be joined by a truthful graph edge.
-				filter ? null : laneGutter({ ...commit, incoming }, gutter),
+				filter ? null : laneGutter({ ...commit, incoming }, gutter, offset),
+				h(WorktreeTips, { entries: tips, sha: commit.sha, column: commit.column ?? 0, t }),
 				h(
 					"div",
 					{ className: "gt_stack" },
